@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POC Chat WebSocket</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f4f4f4; }
+        #chat-container { max-width: 600px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); }
+        #messages { height: 300px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; background-color: #e9e9e9; }
+        .message { margin-bottom: 5px; padding: 5px; border-radius: 5px; }
+        .system { color: gray; font-style: italic; }
+        .user-message { background-color: #d1e7dd; }
+        .other-message { background-color: #f8d7da; }
+        #input-area { display: flex; gap: 10px; }
+        #username-input, #message-input { padding: 10px; border: 1px solid #ccc; border-radius: 5px; }
+        #username-input { width: 150px; }
+        #message-input { flex-grow: 1; }
+        button { padding: 10px 15px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+    </style>
+</head>
+<body>
+    <div id="chat-container">
+        <h2>POC Chat WebSocket</h2>
+        <div id="messages"></div>
+        <div id="input-area">
+            <input type="text" id="username-input" placeholder="Seu Nome de Usuário" value="Usuário-Temporal">
+            <input type="text" id="message-input" placeholder="Digite sua mensagem..." disabled>
+            <button id="send-button" disabled>Enviar</button>
+        </div>
+        <p id="status">Status: Desconectado</p>
+    </div>
+
+    <script>
+        const messagesDiv = document.getElementById('messages');
+        const usernameInput = document.getElementById('username-input');
+        const messageInput = document.getElementById('message-input');
+        const sendButton = document.getElementById('send-button');
+        const statusP = document.getElementById('status');
+
+        let ws;
+        const serverUrl = `ws://${window.location.hostname}:8080`; // Usando a porta do servidor Node.js
+
+        function connectWebSocket() {
+            statusP.textContent = 'Status: Tentando conectar...';
+            ws = new WebSocket(serverUrl);
+
+            // onopen: Conexão estabelecida
+            ws.onopen = () => {
+                statusP.textContent = 'Status: Conectado';
+                messageInput.disabled = false;
+                sendButton.disabled = false;
+                appendMessage('Sistema', 'Conectado ao servidor.', 'system');
+            };
+
+            // onmessage: Recebimento de mensagem
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'message' && data.user && data.text) {
+                        const isOwnMessage = data.user === usernameInput.value;
+                        const className = isOwnMessage ? 'user-message' : 'other-message';
+                        const time = new Date(data.timestamp).toLocaleTimeString();
+                        appendMessage(data.user, data.text, className, time);
+                    }
+                } catch (e) {
+                    console.error('Erro ao processar mensagem recebida:', e);
+                }
+            };
+
+            // onclose: Conexão fechada
+            ws.onclose = () => {
+                statusP.textContent = 'Status: Desconectado. Tentando reconectar em 5s...';
+                messageInput.disabled = true;
+                sendButton.disabled = true;
+                appendMessage('Sistema', 'Conexão perdida.', 'system');
+                setTimeout(connectWebSocket, 5000); // Tentativa de reconexão
+            };
+
+            // onerror: Erro na conexão
+            ws.onerror = (error) => {
+                statusP.textContent = 'Status: Erro na conexão.';
+                console.error('Erro WebSocket:', error);
+            };
+        }
+
+        function appendMessage(user, text, className, time = '') {
+            const messageElement = document.createElement('div');
+            messageElement.classList.add('message', className);
+            messageElement.innerHTML = `<strong>${user}</strong> ${time ? `(${time})` : ''}: ${text}`;
+            messagesDiv.appendChild(messageElement);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight; // Scroll para o final
+        }
+
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            const user = usernameInput.value.trim() || 'Anônimo';
+
+            if (text && ws && ws.readyState === WebSocket.OPEN) {
+                const message = {
+                    type: 'message',
+                    user: user,
+                    text: text
+                    // timestamp será adicionado pelo servidor
+                };
+                
+                // Serializa a mensagem em JSON (Protocolo de mensagens)
+                ws.send(JSON.stringify(message));
+                messageInput.value = ''; // Limpa o campo de entrada
+            }
+        }
+
+        sendButton.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Inicia a conexão ao carregar a página
+        connectWebSocket();
+    </script>
+</body>
+</html>
